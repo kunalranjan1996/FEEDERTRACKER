@@ -1,0 +1,1453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Feeder Shutdown Control</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root{
+    --bg:#0C1015;
+    --bg-grid: linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px);
+    --panel:#141A22;
+    --panel-alt:#1B222C;
+    --panel-raised:#1F2731;
+    --border:#28323F;
+    --border-soft:#1E2731;
+    --text:#E7ECF2;
+    --text-dim:#8492A3;
+    --text-faint:#4E5A68;
+    --amber:#F2B134;
+    --amber-dim:#8A662A;
+    --red:#EA5257;
+    --red-dim:#7A3436;
+    --green:#3ED18E;
+    --green-dim:#276B4C;
+    --cyan:#4FB6E8;
+    --cyan-dim:#2C6480;
+    --font-display:'Oswald',sans-serif;
+    --font-body:'Inter',sans-serif;
+    --font-mono:'IBM Plex Mono',monospace;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background-color:var(--bg);
+    background-image:var(--bg-grid);
+    background-size:28px 28px;
+    color:var(--text);
+    font-family:var(--font-body);
+    min-height:100vh;
+    padding:20px;
+  }
+  ::selection{background:var(--amber);color:#0C1015;}
+  .wrap{max-width:1280px;margin:0 auto;}
+
+  /* ---------- HEADER ---------- */
+  header{
+    display:flex;justify-content:space-between;align-items:flex-end;
+    border-bottom:2px solid var(--border);
+    padding-bottom:16px;margin-bottom:20px;flex-wrap:wrap;gap:14px;
+  }
+  .brand{display:flex;align-items:center;gap:12px;}
+  .brand .mark{
+    width:38px;height:38px;border:2px solid var(--amber);
+    display:flex;align-items:center;justify-content:center;
+    font-family:var(--font-mono);font-weight:600;color:var(--amber);font-size:13px;
+    position:relative;
+  }
+  .brand .mark::after{
+    content:'';position:absolute;top:-6px;right:-6px;width:8px;height:8px;border-radius:50%;
+    background:var(--green);box-shadow:0 0 8px var(--green);
+  }
+  .brand h1{
+    font-family:var(--font-display);font-weight:600;font-size:22px;letter-spacing:0.5px;
+    margin:0;text-transform:uppercase;
+  }
+  .brand .sub{font-family:var(--font-mono);font-size:11px;color:var(--text-dim);letter-spacing:1px;}
+  .hstats{display:flex;gap:22px;align-items:flex-end;}
+  .hstat{text-align:right;}
+  .hstat .n{font-family:var(--font-mono);font-size:22px;font-weight:600;line-height:1;}
+  .hstat .l{font-size:10px;color:var(--text-dim);text-transform:uppercase;letter-spacing:1px;margin-top:4px;}
+  .hstat.warn .n{color:var(--red);}
+  .hstat.ok .n{color:var(--green);}
+  .clock{font-family:var(--font-mono);font-size:13px;color:var(--text-dim);}
+
+  /* ---------- SECTION LABEL ---------- */
+  .section-label{
+    display:flex;align-items:center;gap:10px;margin:28px 0 12px;
+  }
+  .section-label .eyebrow{
+    font-family:var(--font-mono);font-size:10px;letter-spacing:2px;color:var(--amber);text-transform:uppercase;
+  }
+  .section-label h2{
+    font-family:var(--font-display);font-size:16px;font-weight:500;text-transform:uppercase;letter-spacing:0.5px;margin:0;color:var(--text);
+  }
+  .section-label .rule{flex:1;height:1px;background:var(--border);}
+  .section-label .action-btn{margin-left:auto;}
+
+  /* ---------- BUTTONS ---------- */
+  .btn{
+    font-family:var(--font-mono);font-size:12px;letter-spacing:0.5px;text-transform:uppercase;
+    background:var(--panel-raised);color:var(--text);border:1px solid var(--border);
+    padding:9px 16px;cursor:pointer;transition:.15s;border-radius:2px;
+  }
+  .btn:hover{border-color:var(--amber);color:var(--amber);}
+  .btn.primary{background:var(--amber);color:#1a1204;border-color:var(--amber);font-weight:600;}
+  .btn.primary:hover{background:#ffc44e;color:#1a1204;}
+  .btn.danger{border-color:var(--red-dim);color:var(--red);}
+  .btn.danger:hover{border-color:var(--red);background:rgba(234,82,87,0.08);}
+  .btn.small{padding:5px 10px;font-size:10px;}
+  .btn:disabled{opacity:.35;cursor:not-allowed;}
+
+  /* ---------- FLEET GRID ---------- */
+  .fleet{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;}
+  .feeder-card{
+    background:var(--panel);border:1px solid var(--border);border-radius:3px;padding:14px 16px;
+    cursor:pointer;transition:.15s;position:relative;
+  }
+  .feeder-card:hover{border-color:var(--amber-dim);background:var(--panel-alt);}
+  .feeder-card.has-down{border-color:var(--red-dim);}
+  .fc-top{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px;}
+  .fc-name{font-family:var(--font-display);font-size:15px;font-weight:600;letter-spacing:0.5px;}
+  .fc-status{font-family:var(--font-mono);font-size:9px;letter-spacing:1px;text-transform:uppercase;padding:2px 6px;border-radius:2px;}
+  .fc-status.up{color:var(--green);border:1px solid var(--green-dim);}
+  .fc-status.down{color:var(--red);border:1px solid var(--red-dim);background:rgba(234,82,87,0.08);}
+  .busbar{display:flex;gap:2px;flex-wrap:wrap;margin:10px 0;min-height:10px;}
+  .well-tick{width:7px;height:14px;border-radius:1px;background:var(--green);opacity:.85;}
+  .well-tick.down-planned{background:var(--amber);}
+  .well-tick.down-unplanned{background:var(--red);}
+  .well-tick.on-dg{background:var(--cyan);}
+  .fc-meta{display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:11px;color:var(--text-dim);}
+  .fc-meta b{color:var(--text);font-weight:500;}
+
+  /* ---------- ACTIVE SHUTDOWNS ---------- */
+  .active-list{display:flex;flex-direction:column;gap:10px;}
+  .active-card{
+    background:var(--panel);border-left:3px solid var(--red);border:1px solid var(--border);border-left-width:3px;border-left-color:var(--red);
+    border-radius:2px;padding:14px 16px;display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr auto;gap:16px;align-items:center;
+  }
+  .active-card.planned{border-left-color:var(--amber);}
+  .ac-title{font-family:var(--font-display);font-size:16px;font-weight:600;}
+  .ac-tag{font-family:var(--font-mono);font-size:9px;letter-spacing:1px;text-transform:uppercase;color:var(--text-dim);margin-top:3px;}
+  .ac-tag.type-planned{color:var(--amber);}
+  .ac-tag.type-unplanned{color:var(--red);}
+  .ac-field{font-family:var(--font-mono);}
+  .ac-field .l{font-size:9px;color:var(--text-faint);text-transform:uppercase;letter-spacing:1px;}
+  .ac-field .v{font-size:14px;margin-top:2px;}
+  .ac-field .v.loss{color:var(--red);font-weight:600;}
+  .ac-actions{display:flex;gap:6px;}
+
+  .empty-note{
+    font-family:var(--font-mono);font-size:12px;color:var(--text-faint);
+    border:1px dashed var(--border);padding:18px;text-align:center;border-radius:2px;
+  }
+
+  /* ---------- HISTORY TABLE ---------- */
+  .filters{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;}
+  select,input[type=text],input[type=number],input[type=datetime-local]{
+    background:var(--panel-alt);border:1px solid var(--border);color:var(--text);
+    font-family:var(--font-mono);font-size:12px;padding:8px 10px;border-radius:2px;
+  }
+  select:focus,input:focus{outline:none;border-color:var(--amber);}
+  table{width:100%;border-collapse:collapse;font-family:var(--font-mono);font-size:12px;}
+  thead th{
+    text-align:left;color:var(--text-dim);font-weight:500;font-size:10px;text-transform:uppercase;
+    letter-spacing:1px;padding:8px 10px;border-bottom:1px solid var(--border);white-space:nowrap;
+  }
+  tbody td{padding:9px 10px;border-bottom:1px solid var(--border-soft);white-space:nowrap;}
+  tbody tr:hover{background:var(--panel-alt);}
+  .pill{padding:2px 7px;border-radius:2px;font-size:10px;letter-spacing:0.5px;text-transform:uppercase;}
+  .pill.planned{color:var(--amber);border:1px solid var(--amber-dim);}
+  .pill.unplanned{color:var(--red);border:1px solid var(--red-dim);}
+  .pill.complete{color:var(--text-dim);border:1px solid var(--border);}
+  .pill.partial{color:var(--cyan);border:1px solid var(--cyan-dim);}
+  .loss-val{color:var(--red);font-weight:600;}
+  .row-actions{display:flex;gap:6px;}
+  .table-scroll{overflow-x:auto;border:1px solid var(--border);border-radius:3px;}
+
+  /* ---------- SUMMARY ---------- */
+  .summary-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;}
+  .summary-panel{background:var(--panel);border:1px solid var(--border);border-radius:3px;padding:16px 18px;}
+  .summary-panel h3{font-family:var(--font-display);font-size:13px;text-transform:uppercase;letter-spacing:1px;margin:0 0 12px;color:var(--text-dim);font-weight:500;}
+  .bar-row{display:grid;grid-template-columns:90px 1fr 70px;gap:10px;align-items:center;margin-bottom:8px;}
+  .bar-row .name{font-family:var(--font-mono);font-size:11px;color:var(--text-dim);}
+  .bar-track{background:var(--panel-alt);height:14px;border-radius:2px;overflow:hidden;border:1px solid var(--border-soft);}
+  .bar-fill{height:100%;background:var(--amber);}
+  .bar-row .val{font-family:var(--font-mono);font-size:11px;text-align:right;}
+  .kpi-row{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border-soft);}
+  .kpi-row:last-child{border-bottom:none;}
+  .kpi-row .k{font-size:12px;color:var(--text-dim);}
+  .kpi-row .v{font-family:var(--font-mono);font-size:14px;font-weight:600;}
+
+  footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--border);
+    font-family:var(--font-mono);font-size:10px;color:var(--text-faint);display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;}
+
+  /* ---------- MODAL ---------- */
+  .overlay{
+    position:fixed;inset:0;background:rgba(6,8,11,0.75);backdrop-filter:blur(2px);
+    display:none;align-items:flex-start;justify-content:center;z-index:100;padding:30px 16px;overflow-y:auto;
+  }
+  .overlay.open{display:flex;}
+  .modal{
+    background:var(--panel);border:1px solid var(--border);border-radius:4px;width:100%;max-width:640px;
+    padding:22px 24px 24px;
+  }
+  .modal h2{font-family:var(--font-display);font-size:18px;text-transform:uppercase;letter-spacing:0.5px;margin:0 0 4px;}
+  .modal .modal-sub{font-family:var(--font-mono);font-size:11px;color:var(--text-dim);margin-bottom:18px;}
+  .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+  .form-grid .full{grid-column:1/-1;}
+  .field label{display:block;font-family:var(--font-mono);font-size:10px;color:var(--text-dim);text-transform:uppercase;letter-spacing:1px;margin-bottom:5px;}
+  .field select,.field input{width:100%;}
+  .radio-group{display:flex;gap:8px;}
+  .radio-opt{
+    flex:1;border:1px solid var(--border);padding:8px 10px;text-align:center;cursor:pointer;
+    font-family:var(--font-mono);font-size:11px;text-transform:uppercase;letter-spacing:0.5px;border-radius:2px;color:var(--text-dim);
+  }
+  .radio-opt.active{border-color:var(--amber);color:var(--amber);background:rgba(242,177,52,0.06);}
+  .radio-opt.active.rtype-unplanned{border-color:var(--red);color:var(--red);background:rgba(234,82,87,0.06);}
+  .well-picker{
+    max-height:150px;overflow-y:auto;border:1px solid var(--border);border-radius:2px;padding:8px;
+    display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:4px;background:var(--panel-alt);
+  }
+  .well-opt{display:flex;align-items:center;gap:5px;font-family:var(--font-mono);font-size:10px;color:var(--text-dim);}
+  .well-opt input{margin:0;}
+  .preview{
+    margin-top:16px;border:1px solid var(--border);border-radius:2px;background:var(--panel-alt);padding:12px 14px;
+    display:grid;grid-template-columns:repeat(4,1fr);gap:10px;
+  }
+  .preview .p{}
+  .preview .p .l{font-family:var(--font-mono);font-size:9px;color:var(--text-faint);text-transform:uppercase;letter-spacing:1px;}
+  .preview .p .v{font-family:var(--font-mono);font-size:15px;margin-top:3px;}
+  .preview .p .v.loss{color:var(--red);font-weight:600;}
+  .modal-actions{display:flex;justify-content:space-between;margin-top:20px;gap:10px;}
+  .hint{font-size:10px;color:var(--text-faint);font-family:var(--font-mono);margin-top:4px;}
+  .close-x{position:absolute;top:16px;right:18px;background:none;border:none;color:var(--text-dim);font-size:20px;cursor:pointer;font-family:var(--font-mono);}
+  .modal-wrap{position:relative;}
+
+  /* ---------- AUTO-SAVE BAR ---------- */
+  .autosave-bar{
+    display:flex;align-items:center;justify-content:space-between;gap:12px;
+    background:var(--panel);border:1px solid var(--border);border-radius:3px;
+    padding:10px 16px;margin-bottom:20px;
+  }
+  .as-status{display:flex;align-items:center;gap:9px;font-family:var(--font-mono);font-size:11px;color:var(--text-dim);}
+  .as-dot{width:8px;height:8px;border-radius:50%;background:var(--text-faint);flex-shrink:0;}
+  .as-dot.on{background:var(--green);box-shadow:0 0 6px var(--green);}
+  .as-dot.pending{background:var(--amber);box-shadow:0 0 6px var(--amber);}
+
+  /* ---------- CONFLICT BANNER ---------- */
+  .conflict-banner{
+    background:rgba(234,82,87,0.08);border:1px solid var(--red-dim);color:var(--red);
+    font-family:var(--font-mono);font-size:11px;line-height:1.5;padding:10px 12px;border-radius:2px;margin-top:14px;
+  }
+  .well-opt.down{color:var(--red);opacity:.65;}
+  .well-opt input:disabled{cursor:not-allowed;}
+  .dg-well-list{max-height:230px;overflow-y:auto;border:1px solid var(--border);border-radius:2px;padding:8px;background:var(--panel-alt);display:flex;flex-direction:column;gap:5px;}
+  .dg-well-row{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;font-family:var(--font-mono);font-size:11px;color:var(--text-faint);padding:3px 4px;border-radius:2px;}
+  .dg-well-row.checked{color:var(--text);background:rgba(79,182,232,0.06);}
+  .dg-well-row label{display:flex;align-items:center;gap:6px;cursor:pointer;}
+  .dg-well-row input[type=datetime-local]{font-size:10px;padding:5px 6px;width:100%;}
+  .dg-well-row input[type=datetime-local]:disabled{opacity:.35;}
+
+  /* ---------- WELLS & FEEDERS MASTER DATA MODAL ---------- */
+  .wm-tabs{display:flex;gap:6px;margin-bottom:16px;}
+  .wm-tab{padding:7px 14px;border:1px solid var(--border);border-radius:2px;font-family:var(--font-mono);font-size:11px;text-transform:uppercase;letter-spacing:0.5px;cursor:pointer;color:var(--text-dim);}
+  .wm-tab.active{border-color:var(--amber);color:var(--amber);background:rgba(242,177,52,0.06);}
+  .wm-panel{display:none;}
+  .wm-panel.active{display:block;}
+  .wells-manage-table{max-height:340px;overflow-y:auto;border:1px solid var(--border);border-radius:2px;background:var(--panel-alt);}
+  .wm-feeder-group{border-bottom:1px solid var(--border-soft);}
+  .wm-feeder-head{padding:7px 12px;font-family:var(--font-display);font-size:12px;text-transform:uppercase;letter-spacing:0.5px;color:var(--amber);background:rgba(242,177,52,0.05);position:sticky;top:0;}
+  .wm-row{display:grid;grid-template-columns:1fr 110px 30px;gap:8px;align-items:center;padding:5px 12px;font-family:var(--font-mono);font-size:11px;border-bottom:1px solid var(--border-soft);}
+  .wm-row input[type=number]{width:100%;padding:4px 6px;font-size:11px;}
+  .wm-row .wm-del{background:none;border:none;color:var(--red);cursor:pointer;font-size:15px;line-height:1;}
+  #wm-bulk-input{width:100%;min-height:130px;background:var(--panel-alt);border:1px solid var(--border);color:var(--text);font-family:var(--font-mono);font-size:11px;padding:8px 10px;border-radius:2px;resize:vertical;}
+
+  @media(max-width:720px){
+    .active-card{grid-template-columns:1fr 1fr;}
+    .form-grid,.summary-grid,.preview{grid-template-columns:1fr;}
+    header{flex-direction:column;align-items:flex-start;}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="brand">
+      <div class="mark">SRP</div>
+      <div>
+        <h1>Feeder Shutdown Control</h1>
+        <div class="sub" id="clock">-- : -- : --</div>
+      </div>
+    </div>
+    <div class="hstats">
+      <div class="hstat"><div class="n" id="stat-feeders">10</div><div class="l">Feeders</div></div>
+      <div class="hstat"><div class="n" id="stat-wells">143</div><div class="l">Wells</div></div>
+      <div class="hstat warn"><div class="n" id="stat-active">0</div><div class="l">Active Down</div></div>
+      <div class="hstat ok"><div class="n" id="stat-uptime">100%</div><div class="l">Wells Up</div></div>
+    </div>
+  </header>
+
+  <div class="autosave-bar">
+    <div class="as-status"><span class="as-dot" id="as-dot"></span><span id="as-text">Excel auto-save: off — connect a file to save the log automatically whenever a shutdown is resumed</span></div>
+    <button class="btn small" id="as-btn" onclick="toggleAutoSave()">Enable Auto-Save</button>
+  </div>
+
+  <div class="autosave-bar" style="flex-direction:column;align-items:stretch;gap:10px;">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+      <div class="as-status"><span class="as-dot" id="gs-dot"></span><span id="gs-text">Google Sheet log: not connected — shutdown events aren't being logged to Sheets yet</span></div>
+      <div style="display:flex;gap:8px;">
+        <button class="btn small" onclick="toggleGsGuide()">Setup Guide</button>
+        <button class="btn small" onclick="syncAllToSheet()">Sync All Now</button>
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;">
+      <input type="text" id="gs-url" placeholder="Paste your Google Apps Script Web App URL here…" style="flex:1;">
+      <button class="btn small primary" onclick="connectGoogleSheet()">Connect</button>
+    </div>
+    <div id="gs-guide" style="display:none;">
+      <div class="hint" style="margin-bottom:8px;">
+        Each shutdown is logged to a tab named by its date (e.g. "2026-07-20") in your own Google Sheet, one row per event, keyed by ID so edits/resumes update the same row instead of duplicating it. One-time setup:
+        <br>1. Open (or create) the Google Sheet you want to log into.
+        <br>2. Extensions &rarr; Apps Script. Delete any placeholder code and paste the script below.
+        <br>3. Save, then Deploy &rarr; New deployment &rarr; type <b>Web app</b> &rarr; Execute as <b>Me</b> &rarr; Who has access <b>Anyone</b> &rarr; Deploy.
+        <br>4. Copy the Web app URL it gives you and paste it into the field above, then click Connect.
+      </div>
+      <div style="display:flex;justify-content:flex-end;margin-bottom:4px;"><button class="btn small" onclick="copyGsScript()">Copy Script</button></div>
+      <pre id="gs-script" style="background:var(--panel-alt);border:1px solid var(--border);border-radius:2px;padding:10px 12px;font-family:var(--font-mono);font-size:10px;color:var(--text-dim);overflow-x:auto;white-space:pre;">function doPost(e) {
+  var data = JSON.parse(e.postData.contents);
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var dateStr = (data.start || '').slice(0,10) || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  var sheet = ss.getSheetByName(dateStr);
+  var headers = ['ID','Feeder','Scope','Wells Affected','Type','Start','Resume','Duration (hr)','DG Sets','DG Wells Covered','DG Well Timings','Production Loss (MT)','Loss Avoided by DG (MT)','Notes'];
+  if (!sheet) {
+    sheet = ss.insertSheet(dateStr);
+    sheet.appendRow(headers);
+  }
+  var row = [data.id, data.feeder, data.scope, data.wellsAffected, data.type, data.start, data.resume, data.duration, data.dgSets, data.dgWells, data.dgWellTimings, data.productionLoss, data.avoided, data.notes];
+  var values = sheet.getDataRange().getValues();
+  var rowIndex = -1;
+  for (var i = 1; i < values.length; i++) { if (values[i][0] === data.id) { rowIndex = i + 1; break; } }
+  if (rowIndex > 0) { sheet.getRange(rowIndex, 1, 1, row.length).setValues([row]); }
+  else { sheet.appendRow(row); }
+  return ContentService.createTextOutput(JSON.stringify({status:'ok'})).setMimeType(ContentService.MimeType.JSON);
+}</pre>
+    </div>
+  </div>
+
+  <div class="section-label">
+    <span class="eyebrow">01</span><h2>Fleet Overview</h2><div class="rule"></div>
+    <button class="btn action-btn" onclick="openWellsModal()">Manage Wells &amp; Feeders</button>
+    <button class="btn primary" style="margin-left:8px;" onclick="openModal()">+ Log Shutdown</button>
+  </div>
+  <div class="fleet" id="fleet-grid"></div>
+
+  <div class="section-label"><span class="eyebrow">02</span><h2>Active Shutdowns</h2><div class="rule"></div></div>
+  <div id="active-panel"><div class="empty-note">No active shutdowns. All feeders energized.</div></div>
+
+  <div class="section-label"><span class="eyebrow">03</span><h2>Shutdown Log</h2><div class="rule"></div>
+    <button class="btn action-btn" onclick="exportCSV()">Export CSV</button>
+  </div>
+  <div class="filters">
+    <select id="f-feeder"><option value="">All Feeders</option></select>
+    <select id="f-type"><option value="">All Types</option><option value="planned">Planned</option><option value="unplanned">Unplanned</option></select>
+    <select id="f-status"><option value="">All Status</option><option value="active">Active</option><option value="closed">Resumed</option></select>
+  </div>
+  <div class="table-scroll">
+    <table>
+      <thead><tr>
+        <th>Feeder</th><th>Scope</th><th>Type</th><th>Start</th><th>Resume</th><th>Duration</th>
+        <th>DG Sets</th><th>First DG Well</th><th>DG Wells</th><th>Production Loss (MT)</th><th>Loss Avoided by DG (MT)</th><th></th>
+      </tr></thead>
+      <tbody id="history-body"></tbody>
+    </table>
+  </div>
+
+  <div class="section-label"><span class="eyebrow">04</span><h2>Loss Summary</h2><div class="rule"></div></div>
+  <div class="summary-grid">
+    <div class="summary-panel">
+      <h3>Production Loss by Feeder (MT)</h3>
+      <div id="summary-bars"></div>
+    </div>
+    <div class="summary-panel">
+      <h3>Overview</h3>
+      <div class="kpi-row"><div class="k">Total events logged</div><div class="v" id="kpi-events">0</div></div>
+      <div class="kpi-row"><div class="k">Planned loss (MT)</div><div class="v" id="kpi-planned">0</div></div>
+      <div class="kpi-row"><div class="k">Unplanned loss (MT)</div><div class="v" id="kpi-unplanned">0</div></div>
+      <div class="kpi-row"><div class="k">Loss avoided by DG (MT)</div><div class="v" id="kpi-avoided">0</div></div>
+      <div class="kpi-row"><div class="k">Total production loss (MT)</div><div class="v" id="kpi-total" style="color:var(--red)">0</div></div>
+    </div>
+  </div>
+
+  <footer>
+    <span>FEEDER_DETAILS.xlsx &middot; 143 wells / 10 feeders loaded</span>
+    <span>Rates shown in MT/hr per well (source: Qtons)</span>
+  </footer>
+</div>
+
+<!-- MODAL -->
+<div class="overlay" id="overlay">
+  <div class="modal modal-wrap">
+    <button class="close-x" onclick="closeModal()">&times;</button>
+    <h2 id="modal-title">Log Shutdown</h2>
+    <div class="modal-sub" id="modal-sub">Record a feeder or well-level power interruption</div>
+
+    <div class="form-grid">
+      <div class="field">
+        <label>Feeder</label>
+        <select id="in-feeder" onchange="onFeederChange()"></select>
+      </div>
+      <div class="field">
+        <label>Shutdown Scope</label>
+        <div class="radio-group">
+          <div class="radio-opt active" id="scope-complete" onclick="setScope('complete')">Complete</div>
+          <div class="radio-opt" id="scope-partial" onclick="setScope('partial')">Partial</div>
+        </div>
+      </div>
+
+      <div class="field full" id="well-picker-wrap" style="display:none;">
+        <label>Select Affected Wells</label>
+        <div class="well-picker" id="well-picker"></div>
+      </div>
+
+      <div class="field">
+        <label>No. of DG Sets Allotted</label>
+        <input type="number" id="in-dgsets" min="0" value="0" oninput="onDgSetsChange()">
+      </div>
+      <div class="field">
+        <label>Shutdown Type</label>
+        <div class="radio-group">
+          <div class="radio-opt active" id="type-planned" onclick="setType('planned')">Planned</div>
+          <div class="radio-opt" id="type-unplanned" onclick="setType('unplanned')">Unplanned</div>
+        </div>
+      </div>
+
+      <div class="field full" id="dg-well-picker-wrap" style="display:none;">
+        <label id="dg-well-picker-label">DG Loss — Select Wells Affected</label>
+        <div class="hint" style="margin:0 0 6px;">A DG well runs at full, normal output once deployed — pick which wells the DG actually reaches (from those affected in this shutdown), and when. Unpicked wells stay counted as full loss for the whole outage.</div>
+        <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+          <button type="button" class="btn small" onclick="dgSelectAll()">Select All</button>
+          <button type="button" class="btn small" onclick="dgSelectNone()">Clear</button>
+          <button type="button" class="btn small" onclick="dgApplyTimeToAll('start')">Set All Times = Shutdown Start</button>
+          <button type="button" class="btn small" onclick="dgApplyTimeToAll('now')">Set All Times = Now</button>
+        </div>
+        <div class="dg-well-list" id="dg-well-picker"></div>
+      </div>
+
+      <div class="field">
+        <label>Shutdown Start Time</label>
+        <input type="datetime-local" id="in-start" oninput="recalcPreview()">
+      </div>
+      <div class="field">
+        <label>Resume Time <span class="hint" style="display:inline">(blank = ongoing)</span></label>
+        <input type="datetime-local" id="in-resume" oninput="recalcPreview()">
+      </div>
+
+      <div class="field full">
+        <label>Notes</label>
+        <input type="text" id="in-notes" placeholder="e.g. transformer fault on 11kV line, grid tripped by DISCOM...">
+      </div>
+    </div>
+
+    <div class="preview" id="preview" style="grid-template-columns:repeat(3,1fr);">
+      <div class="p"><div class="l">Feeder Demand</div><div class="v" id="pv-demand">0 MT/day</div></div>
+      <div class="p"><div class="l">Production Loss</div><div class="v loss" id="pv-total">0 MT</div></div>
+      <div class="p"><div class="l">Loss Avoided by DG</div><div class="v" id="pv-avoided" style="color:var(--green)">0 MT</div></div>
+    </div>
+
+    <div class="conflict-banner" id="conflict-banner" style="display:none;"></div>
+
+    <div class="modal-actions">
+      <button class="btn danger" id="btn-delete" style="display:none" onclick="deleteCurrentEvent()">Delete Event</button>
+      <div style="flex:1"></div>
+      <button class="btn" onclick="closeModal()">Cancel</button>
+      <button class="btn primary" id="btn-save" onclick="saveEvent()">Save Shutdown</button>
+    </div>
+  </div>
+</div>
+
+<!-- WELLS & FEEDERS MASTER DATA MODAL -->
+<div class="overlay" id="wells-overlay">
+  <div class="modal modal-wrap" style="max-width:720px;">
+    <button class="close-x" onclick="closeWellsModal()">&times;</button>
+    <h2>Manage Wells &amp; Feeders</h2>
+    <div class="modal-sub">Keep feeder and well production data current for periodic updates — changes apply immediately across the whole app.</div>
+
+    <div class="wm-tabs">
+      <div class="wm-tab active" data-tab="edit" onclick="wmSwitchTab('edit')">Edit Wells</div>
+      <div class="wm-tab" data-tab="add" onclick="wmSwitchTab('add')">Add Well</div>
+      <div class="wm-tab" data-tab="bulk" onclick="wmSwitchTab('bulk')">Bulk Update</div>
+    </div>
+
+    <div class="wm-panel active" id="wm-panel-edit">
+      <div class="hint" style="margin-bottom:8px;">Edit a well's production (MT/day) directly — it saves on change. Delete removes it from the fleet (historical shutdown logs referencing it are unaffected).</div>
+      <div class="wells-manage-table" id="wm-edit-list"></div>
+    </div>
+
+    <div class="wm-panel" id="wm-panel-add">
+      <div class="form-grid">
+        <div class="field">
+          <label>Feeder</label>
+          <input type="text" id="wm-add-feeder" list="wm-feeder-list" placeholder="Existing or new feeder name">
+          <datalist id="wm-feeder-list"></datalist>
+        </div>
+        <div class="field">
+          <label>Well Name</label>
+          <input type="text" id="wm-add-well" placeholder="e.g. LMD#500">
+        </div>
+        <div class="field full">
+          <label>Production (MT/day)</label>
+          <input type="number" id="wm-add-qtons" min="0" step="0.001" value="0">
+        </div>
+      </div>
+      <div class="modal-actions"><div style="flex:1"></div><button class="btn primary" onclick="wmAddWell()">Add / Update Well</button></div>
+    </div>
+
+    <div class="wm-panel" id="wm-panel-bulk">
+      <div class="hint" style="margin-bottom:8px;">One well per line: <b>Feeder,Well,Qtons</b> — e.g. <b>Tirupati,LMD#001A,1.2</b>. Merge updates matching wells and adds new ones without touching the rest of the fleet; Replace All wipes the entire dataset first.</div>
+      <textarea id="wm-bulk-input" placeholder="Tirupati,LMD#001A,1.2&#10;Tirupati,LMD#500,3.4"></textarea>
+      <div class="modal-actions">
+        <button class="btn danger" onclick="wmReplaceAll()">Replace All</button>
+        <div style="flex:1"></div>
+        <button class="btn" onclick="wmResetToOriginal()">Reset to Original Upload</button>
+        <button class="btn primary" onclick="wmMergeBulk()">Merge / Update</button>
+      </div>
+    </div>
+
+    <div class="modal-actions"><div class="hint" id="wm-status" style="flex:1;"></div><button class="btn" onclick="closeWellsModal()">Close</button></div>
+  </div>
+</div>
+
+<script>
+/* ===================== WELL / FEEDER MASTER DATA ===================== */
+const WELLS_DEFAULT = [{"feeder":"Tirupati","well":"LMD#001A","qtons":1.017},{"feeder":"Tirupati","well":"LMD#10_A","qtons":3.1527},{"feeder":"Tirupati","well":"LMD#013","qtons":0.0},{"feeder":"Tirupati","well":"LMD#015","qtons":1.5255},{"feeder":"Lisa","well":"LMD#017","qtons":2.9154},{"feeder":"Tirupati","well":"LMD#22","qtons":2.034},{"feeder":"Tirupati","well":"LMD#24","qtons":0.0},{"feeder":"Tirupati","well":"LMD#031","qtons":2.8984},{"feeder":"Tirupati","well":"LMD#035","qtons":1.6272},{"feeder":"Mahakali","well":"LMD#37","qtons":3.2883},{"feeder":"Tirupati","well":"LMD#043","qtons":0.0},{"feeder":"Tirupati","well":"LMD#46","qtons":4.068},{"feeder":"Mubarakpur","well":"LMD#047","qtons":3.39},{"feeder":"Tirupati","well":"LMD#052","qtons":0.9546},{"feeder":"Tirupati","well":"LMD#54A","qtons":2.7459},{"feeder":"Mubarakpur","well":"LMD#059","qtons":0.0},{"feeder":"Tirupati","well":"LMD-068","qtons":0.0},{"feeder":"Royal","well":"LMD#076","qtons":2.729},{"feeder":"Tirupati","well":"LMD#85","qtons":3.6612},{"feeder":"Tirupati","well":"LMD#087","qtons":1.3645},{"feeder":"Itla","well":"LMD#095","qtons":0.0},{"feeder":"Mubarakpur","well":"LMD#098","qtons":1.6611},{"feeder":"Itla","well":"LMD#099","qtons":0.0},{"feeder":"Tirupati","well":"LMD#100","qtons":6.3393},{"feeder":"Kirtidham","well":"LMD#104","qtons":2.9366},{"feeder":"Itla","well":"LMD#105A","qtons":0.0},{"feeder":"Tirupati","well":"LMD#112","qtons":2.4408},{"feeder":"Tirupati","well":"LMD#115A","qtons":0.0},{"feeder":"Lisa","well":"LIM#125","qtons":0.0},{"feeder":"Mubarakpur","well":"LMD#130","qtons":3.9663},{"feeder":"Tirupati","well":"LMD#132","qtons":3.4382},{"feeder":"Tirupati","well":"LMD#134","qtons":4.2883},{"feeder":"Mubarakpur","well":"LMD#139","qtons":1.4616},{"feeder":"Itla","well":"LMD#144","qtons":1.9267},{"feeder":"Itla","well":"LMD#145","qtons":0.0},{"feeder":"Tirupati","well":"LMD#146","qtons":5.2884},{"feeder":"Tirupati","well":"LMD#148","qtons":0.0},{"feeder":"Tirupati","well":"LMD#154","qtons":1.6272},{"feeder":"Tirupati","well":"LMD#155","qtons":3.2849},{"feeder":"Tirupati","well":"LMD#156","qtons":6.102},{"feeder":"Tirupati","well":"LMD#157","qtons":2.2883},{"feeder":"Tirupati","well":"LMD#159","qtons":0.0},{"feeder":"Tirupati","well":"LMD#165","qtons":2.8568},{"feeder":"Tirupati","well":"LMD#169","qtons":3.3815},{"feeder":"Tirupati","well":"LMD#171","qtons":2.3253},{"feeder":"Kirtidham","well":"LMD#181","qtons":0.0},{"feeder":"Kirtidham","well":"LMD#182","qtons":2.8402},{"feeder":"Kirtidham","well":"LMD#183","qtons":1.3221},{"feeder":"Kirtidham","well":"LMD#186","qtons":0.4983},{"feeder":"Mubarakpur","well":"LMD#187","qtons":0.5085},{"feeder":"Tirupati","well":"LMD#190","qtons":0.3239},{"feeder":"Kirtidham","well":"LMD#194","qtons":2.034},{"feeder":"Royal","well":"LMD#195","qtons":1.166},{"feeder":"Royal","well":"LMD#197","qtons":3.0695},{"feeder":"Royal","well":"LMD#198","qtons":0.0},{"feeder":"Kirtidham","well":"LMD#199","qtons":2.8568},{"feeder":"Kirtidham","well":"LMD#201","qtons":1.1187},{"feeder":"Mahakali","well":"LMD#206","qtons":0.5979},{"feeder":"Kirtidham","well":"LMD#207","qtons":2.9897},{"feeder":"Kirtidham","well":"LMD#209","qtons":2.8485},{"feeder":"Kirtidham","well":"LMD#211","qtons":1.695},{"feeder":"Kirtidham","well":"LMD#213","qtons":1.017},{"feeder":"Royal","well":"LMD#214","qtons":0.0},{"feeder":"Lisa","well":"LMD#215","qtons":1.1959},{"feeder":"Royal","well":"LMD#216","qtons":4.9995},{"feeder":"Lisa","well":"LMD#217","qtons":0.0},{"feeder":"Kirtidham","well":"LMD#218","qtons":0.7275},{"feeder":"Lisa","well":"LMD#219","qtons":1.5447},{"feeder":"Kirtidham","well":"LMD#220","qtons":0.0},{"feeder":"Kirtidham","well":"LMD#221","qtons":1.4616},{"feeder":"Kirtidham","well":"LMD#224","qtons":0.0},{"feeder":"Vardaini","well":"LMD#226","qtons":0.0},{"feeder":"Mubarakpur","well":"LMD#228","qtons":4.2884},{"feeder":"Tirupati","well":"LMD#229","qtons":1.1959},{"feeder":"Tirupati","well":"LMD#230","qtons":3.6612},{"feeder":"Itla","well":"LMD#237","qtons":0.9119},{"feeder":"Royal","well":"LMD#240","qtons":2.5579},{"feeder":"Royal","well":"LMD#241","qtons":4.7503},{"feeder":"Kirtidham","well":"LMD#242","qtons":0.1017},{"feeder":"Mahakali","well":"LMD#243","qtons":0.8475},{"feeder":"Tirupati","well":"LMD#245","qtons":4.3934},{"feeder":"Kirtidham","well":"LMD#255","qtons":0.0},{"feeder":"Royal","well":"LMD#257","qtons":1.017},{"feeder":"Vardaini","well":"LMD#258","qtons":0.7723},{"feeder":"Tirupati","well":"LMD#262","qtons":5.1822},{"feeder":"Mubarakpur","well":"LMD#263","qtons":2.3918},{"feeder":"Kirtidham","well":"LMD#264","qtons":1.2204},{"feeder":"Kirtidham","well":"LMD#265","qtons":1.4616},{"feeder":"Kirtidham","well":"LMD#267","qtons":2.1177},{"feeder":"Kirtidham","well":"LMD#268","qtons":3.1392},{"feeder":"Kirtidham","well":"LMD#269","qtons":2.034},{"feeder":"Kirtidham","well":"LMD#271","qtons":3.2555},{"feeder":"Tirupati","well":"LMD#272","qtons":4.2853},{"feeder":"Vardaini","well":"LMD#273","qtons":0.7627},{"feeder":"Vardaini","well":"LMD#274","qtons":0.7119},{"feeder":"Kirtidham","well":"KLL#884","qtons":0.0},{"feeder":"Tirupati","well":"LMD#275","qtons":3.6624},{"feeder":"Tirupati","well":"LMD#277","qtons":1.1187},{"feeder":"Mubarakpur","well":"LMD#278","qtons":7.0512},{"feeder":"Mubarakpur","well":"LMD#281","qtons":0.0},{"feeder":"Tirupati","well":"LMD#282","qtons":2.3899},{"feeder":"Itla","well":"LMD#283","qtons":1.362},{"feeder":"Mubarakpur","well":"LMD#286","qtons":1.5424},{"feeder":"SF","well":"HLS#25","qtons":12.1659},{"feeder":"Tirupati","well":"LMD#287","qtons":1.8271},{"feeder":"Mubarakpur","well":"LMD#290","qtons":2.7052},{"feeder":"Mubarakpur","well":"LMD#291","qtons":2.3255},{"feeder":"Mubarakpur","well":"LMD#293","qtons":3.8138},{"feeder":"Tirupati","well":"LMD#294","qtons":8.1868},{"feeder":"Royal","well":"LMD#296","qtons":3.7375},{"feeder":"Royal","well":"LMD#299","qtons":1.1211},{"feeder":"Mubarakpur","well":"LMD#300","qtons":2.9067},{"feeder":"Tirupati","well":"LMD#301","qtons":1.5458},{"feeder":"Tirupati","well":"LMD#302","qtons":0.7807},{"feeder":"Tirupati","well":"LMD#303","qtons":5.3986},{"feeder":"Vardaini","well":"LMD#304","qtons":0.0},{"feeder":"Vardaini","well":"LMD#305","qtons":0.0},{"feeder":"Netra","well":"LMD#306","qtons":1.7374},{"feeder":"SF","well":"LMD#307_A","qtons":3.5086},{"feeder":"Tirupati","well":"LMD#308","qtons":10.5768},{"feeder":"Netra","well":"LMD#309","qtons":1.5933},{"feeder":"Netra","well":"LMD#310","qtons":0.956},{"feeder":"Netra","well":"LMD#311","qtons":1.0848},{"feeder":"Netra","well":"LMD#312","qtons":7.8902},{"feeder":"Netra","well":"LMD#313","qtons":2.2544},{"feeder":"Netra","well":"LMD#314","qtons":1.4874},{"feeder":"Tirupati","well":"LMD#315","qtons":0.0},{"feeder":"Netra","well":"LMD#316","qtons":1.1865},{"feeder":"Netra","well":"LMD#317","qtons":0.0},{"feeder":"Netra","well":"LMD#318","qtons":1.356},{"feeder":"Netra","well":"LMD#319","qtons":1.2882},{"feeder":"Netra","well":"LMD#320","qtons":1.6526},{"feeder":"Netra","well":"LMD#321","qtons":1.6102},{"feeder":"Kirtidham","well":"LMD#323","qtons":1.5865},{"feeder":"Kirtidham","well":"LMD#324","qtons":1.8509},{"feeder":"Kirtidham","well":"LMD#325","qtons":4.1951},{"feeder":"Kirtidham","well":"LMD#326","qtons":3.729},{"feeder":"Netra","well":"LMD#327","qtons":3.0256},{"feeder":"Netra","well":"LMD#328","qtons":0.9323},{"feeder":"Kirtidham","well":"LMD#332","qtons":7.5512},{"feeder":"Tirupati","well":"LMD#334","qtons":4.3392},{"feeder":"Netra","well":"LMD#336","qtons":7.3224},{"feeder":"Kirtidham","well":"LMD#338","qtons":3.1705}];   // original snapshot from the uploaded FEEDER_DETAILS.xlsx
+let WELLS = JSON.parse(JSON.stringify(WELLS_DEFAULT));
+let FEEDERS = [];
+let wellsByFeeder = {};
+function rebuildWellIndex(){
+  FEEDERS = [...new Set(WELLS.map(w=>w.feeder))].sort();
+  wellsByFeeder = {};
+  FEEDERS.forEach(f=>{ wellsByFeeder[f] = WELLS.filter(w=>w.feeder===f); });
+}
+rebuildWellIndex();
+function feederDemand(feeder){ return wellsByFeeder[feeder].reduce((s,w)=>s+w.qtons,0); }
+async function loadWellData(){
+  try{
+    const res = await window.storage.get('well-master-data', false);
+    if(res && res.value){ WELLS = JSON.parse(res.value); rebuildWellIndex(); }
+  }catch(e){ /* no override saved yet — use the original upload */ }
+}
+async function saveWellData(){
+  try{ await window.storage.set('well-master-data', JSON.stringify(WELLS), false); }
+  catch(e){ console.error('well data save failed', e); }
+}
+function refreshFleetHeaderStats(){
+  document.getElementById('stat-feeders').textContent = FEEDERS.length;
+  document.getElementById('stat-wells').textContent = WELLS.length;
+}
+
+/* ===================== STATE ===================== */
+let EVENTS = [];
+let editingId = null;
+let currentScope = 'complete';
+let currentType = 'planned';
+let selectedWells = new Set();
+let dgSelectedWells = new Set();
+let dgWellTimes = {}; // well -> datetime-local string, DG deployment time for that well
+
+/* ===================== STORAGE ===================== */
+async function loadEvents(){
+  try{
+    const res = await window.storage.get('shutdown-events', false);
+    EVENTS = res && res.value ? JSON.parse(res.value) : [];
+  }catch(e){ EVENTS = []; }
+  try{
+    const res2 = await window.storage.get('google-sheet-url', false);
+    if(res2 && res2.value){ googleSheetUrl = res2.value; document.getElementById('gs-url').value = googleSheetUrl; updateGsUI(); }
+  }catch(e){ /* no url saved yet */ }
+  renderAll();
+}
+async function saveEvents(){
+  try{ await window.storage.set('shutdown-events', JSON.stringify(EVENTS), false); }
+  catch(e){ console.error('storage save failed', e); }
+}
+
+/* ===================== CALCULATIONS ===================== */
+const HOURS_PER_DAY = 24;
+function affectedWells(ev){
+  if(ev.scope==='complete') return wellsByFeeder[ev.feeder];
+  return wellsByFeeder[ev.feeder].filter(w=>ev.wells.includes(w.well));
+}
+// Qtons in the source data is production in MT/DAY. Convert to hourly for loss-rate math.
+function sumDaily(wellList){ return wellList.reduce((s,w)=>s+w.qtons,0); }
+function toHourly(dailyMT){ return dailyMT/HOURS_PER_DAY; }
+function demandRate(ev){ return sumDaily(affectedWells(ev)); } // MT/day, used for display
+
+// returns hours between two ISO datetime-local strings (b-a), clipped >=0
+function hoursBetween(a,b){
+  if(!a||!b) return 0;
+  const d = (new Date(b) - new Date(a))/3600000;
+  return d>0?d:0;
+}
+
+function computeLoss(ev, nowOverride){
+  const now = nowOverride || new Date().toISOString().slice(0,16);
+  const start = ev.start;
+  const resume = ev.resume || now; // ongoing -> use now for live tracking
+  const wells = affectedWells(ev);
+  const demandDaily = sumDaily(wells);          // MT/day, all affected wells
+  const demandHourly = toHourly(demandDaily);    // MT/hr equivalent
+  const totalHours = hoursBetween(start, resume);
+
+  const dgSets = Number(ev.dgSets)||0;
+  const dgWellIds = (dgSets>0 && ev.dgWells) ? ev.dgWells : [];
+
+  if(dgSets<=0 || dgWellIds.length===0){
+    // No DG deployed at all -> every affected well is fully lost for the whole outage
+    const gridLoss = demandHourly * totalHours;
+    return {
+      demand: demandDaily, demandHourly, totalHours, gridLoss, totalLoss: gridLoss, avoided: 0,
+      dgWellsCount: 0, connectedNowCount: 0, totalWellsCount: wells.length
+    };
+  }
+
+  // Per-well DG deployment time, clipped to the shutdown window. Falls back to a legacy
+  // single ev.dgStart (from older events) if a well has no individual time recorded.
+  // Once the DG reaches a well it's assumed to run that well at its full, normal output —
+  // there's no partial/shortfall loss to track, only the time BEFORE the DG got to it.
+  const dgTimeMap = {};
+  wells.forEach(w=>{
+    if(!dgWellIds.includes(w.well)) return;
+    let t = (ev.dgWellTimes && ev.dgWellTimes[w.well]) ? ev.dgWellTimes[w.well] : (ev.dgStart || null);
+    if(!t) return;
+    if(new Date(t) < new Date(start)) t = start;
+    dgTimeMap[w.well] = t;
+  });
+
+  let gridLoss = 0, avoided = 0;
+  wells.forEach(w=>{
+    const hourly = toHourly(w.qtons);
+    const t = dgTimeMap[w.well];
+    if(!t){
+      gridLoss += hourly * totalHours;   // never reached by the DG during this outage
+      return;
+    }
+    const tClamped = new Date(t) > new Date(resume) ? resume : t;
+    const offHours = hoursBetween(start, tClamped);
+    const onHours = hoursBetween(tClamped, resume);
+    gridLoss += hourly * offHours;       // full loss until the DG reaches this well
+    avoided += hourly * onHours;         // fully powered by DG from that point on — zero loss
+  });
+
+  const totalLoss = gridLoss;
+  const nowD = ev.resume ? new Date(resume) : new Date();
+  const connectedNowCount = Object.keys(dgTimeMap).filter(w => new Date(dgTimeMap[w]) <= nowD).length;
+
+  return {
+    demand: demandDaily, demandHourly, totalHours, gridLoss, totalLoss, avoided,
+    dgWellsCount: Object.keys(dgTimeMap).length, connectedNowCount, totalWellsCount: wells.length
+  };
+}
+
+function fmt(n,d=2){ return (Math.round(n*100)/100).toFixed(d); }
+function fmtDur(hrs){
+  if(hrs<=0) return '0h 0m';
+  const h = Math.floor(hrs); const m = Math.round((hrs-h)*60);
+  return h+'h '+m+'m';
+}
+function fmtDT(s){
+  if(!s) return '—';
+  const d = new Date(s);
+  return d.toLocaleDateString('en-GB',{day:'2-digit',month:'short'})+' '+d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',hour12:false});
+}
+function fmtDateHeader(dateStr){
+  if(!dateStr) return 'Undated';
+  const d = new Date(dateStr+'T00:00');
+  return d.toLocaleDateString('en-GB',{weekday:'short', day:'2-digit', month:'long', year:'numeric'});
+}
+function firstDgTime(ev){
+  if(!ev.dgWellTimes) return null;
+  const times = Object.values(ev.dgWellTimes).filter(Boolean);
+  if(times.length===0) return null;
+  return times.sort((a,b)=> new Date(a)-new Date(b))[0];
+}
+
+/* ===================== RENDER: FLEET ===================== */
+function wellStatus(feeder, well){
+  const active = EVENTS.filter(e=>!e.resume && e.feeder===feeder);
+  for(const ev of active){
+    const covered = ev.scope==='complete' || ev.wells.includes(well);
+    if(!covered) continue;
+    if(Number(ev.dgSets)>0 && ev.dgWells && ev.dgWells.includes(well)){
+      const t = (ev.dgWellTimes && ev.dgWellTimes[well]) ? ev.dgWellTimes[well] : ev.dgStart;
+      if(t && new Date(t) <= new Date()) return 'on-dg';
+    }
+    return ev.type==='planned' ? 'down-planned' : 'down-unplanned';
+  }
+  return 'up';
+}
+
+function renderFleet(){
+  const grid = document.getElementById('fleet-grid');
+  grid.innerHTML = '';
+  let totalDown = 0, totalWells = WELLS.length;
+  FEEDERS.forEach(f=>{
+    const wells = wellsByFeeder[f];
+    const statuses = wells.map(w=>wellStatus(f,w.well));
+    const downCount = statuses.filter(s=>s!=='up').length;
+    totalDown += downCount;
+    const card = document.createElement('div');
+    card.className = 'feeder-card'+(downCount>0?' has-down':'');
+    card.onclick = ()=>openModal(f);
+    card.innerHTML = `
+      <div class="fc-top">
+        <div class="fc-name">${f}</div>
+        <div class="fc-status ${downCount>0?'down':'up'}">${downCount>0? downCount+' Down':'Energized'}</div>
+      </div>
+      <div class="busbar">${wells.map((w,i)=>`<div class="well-tick ${statuses[i]}" title="${w.well} — ${w.qtons} MT/day"></div>`).join('')}</div>
+      <div class="fc-meta"><span>Wells: <b>${wells.length}</b></span><span>Capacity: <b>${fmt(feederDemand(f))} MT/day</b></span></div>
+    `;
+    grid.appendChild(card);
+  });
+  document.getElementById('stat-active').textContent = totalDown;
+  document.getElementById('stat-uptime').textContent = totalWells? Math.round(((totalWells-totalDown)/totalWells)*100)+'%' : '100%';
+}
+
+/* ===================== RENDER: ACTIVE ===================== */
+function renderActive(){
+  const panel = document.getElementById('active-panel');
+  const active = EVENTS.filter(e=>!e.resume);
+  if(active.length===0){
+    panel.innerHTML = '<div class="empty-note">No active shutdowns. All feeders energized.</div>';
+    return;
+  }
+  panel.innerHTML = '<div class="active-list"></div>';
+  const list = panel.querySelector('.active-list');
+  active.forEach(ev=>{
+    const c = computeLoss(ev);
+    const div = document.createElement('div');
+    div.className = 'active-card '+ev.type;
+    div.innerHTML = `
+      <div>
+        <div class="ac-title">${ev.feeder}</div>
+        <div class="ac-tag type-${ev.type}">${ev.type} &middot; ${ev.scope}${ev.scope==='partial'?' ('+ev.wells.length+' wells)':''}</div>
+      </div>
+      <div class="ac-field"><div class="l">Started</div><div class="v">${fmtDT(ev.start)}</div></div>
+      <div class="ac-field"><div class="l">Elapsed</div><div class="v">${fmtDur(c.totalHours)}</div></div>
+      <div class="ac-field"><div class="l">DG Status</div><div class="v">${Number(ev.dgSets)>0 && c.dgWellsCount>0 ? ev.dgSets+' set(s) &middot; '+c.connectedNowCount+'/'+c.dgWellsCount+' wells live' : 'none'}</div></div>
+      <div class="ac-field"><div class="l">Loss so far</div><div class="v loss">${fmt(c.totalLoss)} MT</div></div>
+      <div class="ac-actions">
+        <button class="btn small" onclick="quickResume('${ev.id}')">Resume Now</button>
+        <button class="btn small" onclick="openModal(null,'${ev.id}')">Edit</button>
+      </div>
+    `;
+    list.appendChild(div);
+  });
+}
+
+/* ===================== RENDER: HISTORY ===================== */
+function renderHistory(){
+  const fFeeder = document.getElementById('f-feeder').value;
+  const fType = document.getElementById('f-type').value;
+  const fStatus = document.getElementById('f-status').value;
+  const body = document.getElementById('history-body');
+  body.innerHTML = '';
+  let list = [...EVENTS].sort((a,b)=> new Date(b.start) - new Date(a.start));
+  if(fFeeder) list = list.filter(e=>e.feeder===fFeeder);
+  if(fType) list = list.filter(e=>e.type===fType);
+  if(fStatus==='active') list = list.filter(e=>!e.resume);
+  if(fStatus==='closed') list = list.filter(e=>e.resume);
+
+  if(list.length===0){
+    body.innerHTML = '<tr><td colspan="12" style="color:var(--text-faint);text-align:center;padding:20px;">No shutdown events logged yet.</td></tr>';
+    return;
+  }
+
+  let lastDate = null;
+  list.forEach(ev=>{
+    const dateStr = (ev.start||'').slice(0,10);
+    if(dateStr !== lastDate){
+      lastDate = dateStr;
+      const dayEvents = list.filter(e=> (e.start||'').slice(0,10)===dateStr);
+      const dayLoss = dayEvents.reduce((s,e)=> s+computeLoss(e).totalLoss, 0);
+      const head = document.createElement('tr');
+      head.innerHTML = `<td colspan="12" style="background:var(--panel-alt);font-family:var(--font-mono);font-size:11px;color:var(--amber);letter-spacing:0.5px;padding:9px 10px;border-bottom:1px solid var(--border);">${fmtDateHeader(dateStr)} — ${dayEvents.length} event(s), ${fmt(dayLoss)} MT total loss</td>`;
+      body.appendChild(head);
+    }
+    const c = computeLoss(ev);
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${ev.feeder}</td>
+      <td><span class="pill ${ev.scope}">${ev.scope}</span></td>
+      <td><span class="pill ${ev.type}">${ev.type}</span></td>
+      <td>${fmtDT(ev.start)}</td>
+      <td>${ev.resume? fmtDT(ev.resume) : '<span style="color:var(--red)">ongoing</span>'}</td>
+      <td>${fmtDur(c.totalHours)}</td>
+      <td>${ev.dgSets||0}</td>
+      <td>${firstDgTime(ev)? fmtDT(firstDgTime(ev)) : '—'}</td>
+      <td>${Number(ev.dgSets)>0 ? c.dgWellsCount+'/'+c.totalWellsCount : '—'}</td>
+      <td class="loss-val">${fmt(c.totalLoss)}</td>
+      <td>${fmt(c.avoided)}</td>
+      <td class="row-actions">
+        <button class="btn small" onclick="openModal(null,'${ev.id}')">Edit</button>
+      </td>
+    `;
+    body.appendChild(tr);
+  });
+}
+
+/* ===================== RENDER: SUMMARY ===================== */
+function renderSummary(){
+  const perFeeder = {};
+  let plannedLoss=0, unplannedLoss=0, avoided=0;
+  EVENTS.forEach(ev=>{
+    const c = computeLoss(ev);
+    perFeeder[ev.feeder] = (perFeeder[ev.feeder]||0) + c.totalLoss;
+    if(ev.type==='planned') plannedLoss += c.totalLoss; else unplannedLoss += c.totalLoss;
+    avoided += c.avoided;
+  });
+  const maxLoss = Math.max(1,...Object.values(perFeeder));
+  const barsDiv = document.getElementById('summary-bars');
+  const entries = Object.entries(perFeeder).sort((a,b)=>b[1]-a[1]);
+  barsDiv.innerHTML = entries.length? '' : '<div class="hint">No losses recorded yet.</div>';
+  entries.forEach(([f,v])=>{
+    const row = document.createElement('div');
+    row.className='bar-row';
+    row.innerHTML = `<div class="name">${f}</div><div class="bar-track"><div class="bar-fill" style="width:${(v/maxLoss*100).toFixed(1)}%"></div></div><div class="val">${fmt(v)}</div>`;
+    barsDiv.appendChild(row);
+  });
+  document.getElementById('kpi-events').textContent = EVENTS.length;
+  document.getElementById('kpi-planned').textContent = fmt(plannedLoss);
+  document.getElementById('kpi-unplanned').textContent = fmt(unplannedLoss);
+  document.getElementById('kpi-avoided').textContent = fmt(avoided);
+  document.getElementById('kpi-total').textContent = fmt(plannedLoss+unplannedLoss);
+}
+
+function renderAll(){
+  renderFleet();
+  renderActive();
+  renderHistory();
+  renderSummary();
+}
+
+/* ===================== FILTER SETUP ===================== */
+let filterListenersBound = false;
+function setupFilters(){
+  const sel = document.getElementById('f-feeder');
+  // keep the "All Feeders" default option, drop any previously added feeder options
+  while(sel.options.length>1) sel.remove(1);
+  FEEDERS.forEach(f=>{
+    const o=document.createElement('option'); o.value=f; o.textContent=f; sel.appendChild(o);
+  });
+  if(!filterListenersBound){
+    ['f-feeder','f-type','f-status'].forEach(id=>document.getElementById(id).addEventListener('change', renderHistory));
+    filterListenersBound = true;
+  }
+}
+
+/* ===================== MODAL ===================== */
+function setupFeederSelect(){
+  const sel = document.getElementById('in-feeder');
+  sel.innerHTML = '';
+  FEEDERS.forEach(f=>{
+    const o=document.createElement('option'); o.value=f; o.textContent=f; sel.appendChild(o);
+  });
+}
+function setScope(s){
+  currentScope = s;
+  document.getElementById('scope-complete').classList.toggle('active', s==='complete');
+  document.getElementById('scope-partial').classList.toggle('active', s==='partial');
+  document.getElementById('well-picker-wrap').style.display = s==='partial' ? 'block' : 'none';
+  if(s==='partial') renderWellPicker();
+  syncDgWellsToScope();
+  recalcPreview();
+}
+
+// The set of wells eligible for DG coverage always follows the current feeder + scope selection.
+function eligibleWellsForDg(){
+  const feeder = document.getElementById('in-feeder').value;
+  if(!feeder) return [];
+  if(currentScope==='complete') return wellsByFeeder[feeder];
+  return wellsByFeeder[feeder].filter(w=>selectedWells.has(w.well));
+}
+function defaultDgTime(){
+  return document.getElementById('in-start').value || nowLocal();
+}
+function syncDgWellsToScope(){
+  const eligible = new Set(eligibleWellsForDg().map(w=>w.well));
+  // keep only still-eligible picks; default to "all eligible" when nothing chosen yet
+  dgSelectedWells = new Set([...dgSelectedWells].filter(w=>eligible.has(w)));
+  if(dgSelectedWells.size===0) dgSelectedWells = new Set(eligible);
+  dgSelectedWells.forEach(w=>{ if(!dgWellTimes[w]) dgWellTimes[w] = defaultDgTime(); });
+  toggleDgWellPickerVisibility();
+  if(document.getElementById('dg-well-picker-wrap').style.display!=='none') renderDgWellPicker();
+}
+function toggleDgWellPickerVisibility(){
+  const dgSets = Number(document.getElementById('in-dgsets').value)||0;
+  document.getElementById('dg-well-picker-wrap').style.display = dgSets>0 ? 'block' : 'none';
+}
+function renderDgWellPicker(){
+  const wrap = document.getElementById('dg-well-picker');
+  const eligible = eligibleWellsForDg();
+  wrap.innerHTML = '';
+  eligible.forEach(w=>{
+    const checked = dgSelectedWells.has(w.well);
+    const time = dgWellTimes[w.well] || defaultDgTime();
+    const row = document.createElement('div');
+    row.className = 'dg-well-row'+(checked?' checked':'');
+    row.innerHTML = `
+      <label><input type="checkbox" ${checked?'checked':''} onchange="toggleDgWell('${w.well}')"> ${w.well}</label>
+      <input type="datetime-local" value="${time}" ${checked?'':'disabled'} onchange="setDgWellTime('${w.well}', this.value)">
+    `;
+    wrap.appendChild(row);
+  });
+}
+function toggleDgWell(well){
+  if(dgSelectedWells.has(well)) dgSelectedWells.delete(well);
+  else { dgSelectedWells.add(well); if(!dgWellTimes[well]) dgWellTimes[well] = defaultDgTime(); }
+  renderDgWellPicker();
+  recalcPreview();
+}
+function setDgWellTime(well, value){
+  dgWellTimes[well] = value;
+  recalcPreview();
+}
+function dgSelectAll(){
+  dgSelectedWells = new Set(eligibleWellsForDg().map(w=>w.well));
+  dgSelectedWells.forEach(w=>{ if(!dgWellTimes[w]) dgWellTimes[w] = defaultDgTime(); });
+  renderDgWellPicker(); recalcPreview();
+}
+function dgSelectNone(){
+  dgSelectedWells = new Set();
+  renderDgWellPicker(); recalcPreview();
+}
+function dgApplyTimeToAll(mode){
+  const t = mode==='now' ? nowLocal() : defaultDgTime();
+  dgSelectedWells.forEach(w=>{ dgWellTimes[w] = t; });
+  renderDgWellPicker(); recalcPreview();
+}
+function onDgSetsChange(){
+  toggleDgWellPickerVisibility();
+  syncDgWellsToScope();
+  recalcPreview();
+}
+function setType(t){
+  currentType = t;
+  const p = document.getElementById('type-planned');
+  const u = document.getElementById('type-unplanned');
+  p.classList.toggle('active', t==='planned');
+  u.classList.toggle('active', t==='unplanned');
+  u.classList.toggle('rtype-unplanned', t==='unplanned');
+}
+function activeEventsForFeeder(feeder, excludeId){
+  return EVENTS.filter(e=>e.feeder===feeder && !e.resume && e.id!==excludeId);
+}
+// Wells currently down due to some OTHER active event on this feeder (excludes the event being edited).
+function currentlyDownWells(feeder, excludeId){
+  const set = new Set();
+  activeEventsForFeeder(feeder, excludeId).forEach(e=>{
+    if(e.scope==='complete') wellsByFeeder[feeder].forEach(w=>set.add(w.well));
+    else e.wells.forEach(w=>set.add(w));
+  });
+  return set;
+}
+
+function renderWellPicker(){
+  const feeder = document.getElementById('in-feeder').value;
+  const wrap = document.getElementById('well-picker');
+  const down = currentlyDownWells(feeder, editingId);
+  wrap.innerHTML = '';
+  wellsByFeeder[feeder].forEach(w=>{
+    const checked = selectedWells.has(w.well);
+    const isDown = down.has(w.well) && !checked;
+    const div = document.createElement('label');
+    div.className = 'well-opt'+(isDown?' down':'');
+    div.innerHTML = `<input type="checkbox" ${checked?'checked':''} ${isDown?'disabled':''} onchange="toggleWell('${w.well}')"> ${w.well}${isDown?' \u26A0':''}`;
+    wrap.appendChild(div);
+  });
+}
+function toggleWell(well){
+  if(selectedWells.has(well)) selectedWells.delete(well); else selectedWells.add(well);
+  syncDgWellsToScope();
+  recalcPreview();
+}
+function onFeederChange(){
+  selectedWells = new Set();
+  dgSelectedWells = new Set();
+  dgWellTimes = {};
+  updateDgPickerLabel();
+  if(currentScope==='partial') renderWellPicker();
+  syncDgWellsToScope();
+  recalcPreview();
+}
+
+function nowLocal(){
+  const d = new Date();
+  d.setMinutes(d.getMinutes()-d.getTimezoneOffset());
+  return d.toISOString().slice(0,16);
+}
+
+function openModal(prefillFeeder, eventId){
+  editingId = eventId || null;
+  const overlay = document.getElementById('overlay');
+  setupFeederSelect();
+  selectedWells = new Set();
+  dgSelectedWells = new Set();
+  dgWellTimes = {};
+
+  if(editingId){
+    const ev = EVENTS.find(e=>e.id===editingId);
+    document.getElementById('modal-title').textContent = 'Edit Shutdown';
+    document.getElementById('modal-sub').textContent = 'Update event details or mark as resumed';
+    document.getElementById('in-feeder').value = ev.feeder;
+    setScope(ev.scope);
+    if(ev.scope==='partial') selectedWells = new Set(ev.wells);
+    setType(ev.type);
+    document.getElementById('in-dgsets').value = ev.dgSets||0;
+    document.getElementById('in-start').value = ev.start||'';
+    document.getElementById('in-resume').value = ev.resume||'';
+    document.getElementById('in-notes').value = ev.notes||'';
+    document.getElementById('btn-delete').style.display = 'inline-block';
+    dgSelectedWells = new Set((ev.dgWells&&ev.dgWells.length) ? ev.dgWells : []);
+    // prefill per-well times; fall back to the legacy single ev.dgStart for old events
+    dgSelectedWells.forEach(w=>{
+      dgWellTimes[w] = (ev.dgWellTimes && ev.dgWellTimes[w]) ? ev.dgWellTimes[w] : (ev.dgStart || ev.start);
+    });
+  }else{
+    document.getElementById('modal-title').textContent = 'Log Shutdown';
+    document.getElementById('modal-sub').textContent = 'Record a feeder or well-level power interruption';
+    if(prefillFeeder) document.getElementById('in-feeder').value = prefillFeeder;
+    setScope('complete');
+    setType('planned');
+    document.getElementById('in-dgsets').value = 0;
+    document.getElementById('in-start').value = nowLocal();
+    document.getElementById('in-resume').value = '';
+    document.getElementById('in-notes').value = '';
+    document.getElementById('btn-delete').style.display = 'none';
+    dgSelectedWells = new Set();
+  }
+  updateDgPickerLabel();
+  if(currentScope==='partial') renderWellPicker();
+  toggleDgWellPickerVisibility();
+  if(document.getElementById('dg-well-picker-wrap').style.display!=='none') renderDgWellPicker();
+  recalcPreview();
+  overlay.classList.add('open');
+}
+function updateDgPickerLabel(){
+  const feeder = document.getElementById('in-feeder').value;
+  document.getElementById('dg-well-picker-label').textContent = feeder ? 'DG Loss — Select Wells Affected in '+feeder : 'DG Loss — Select Wells Affected';
+}
+function closeModal(){
+  document.getElementById('overlay').classList.remove('open');
+  editingId = null;
+}
+
+function buildEventFromForm(){
+  const feeder = document.getElementById('in-feeder').value;
+  const dgSets = Number(document.getElementById('in-dgsets').value)||0;
+  const dgWells = dgSets>0 ? [...dgSelectedWells] : [];
+  const wellTimes = {};
+  dgWells.forEach(w=>{ wellTimes[w] = dgWellTimes[w] || document.getElementById('in-start').value; });
+  return {
+    id: editingId || ('ev_'+Date.now()),
+    feeder,
+    scope: currentScope,
+    wells: currentScope==='partial' ? [...selectedWells] : [],
+    type: currentType,
+    dgSets,
+    dgWells,
+    dgWellTimes: wellTimes,
+    start: document.getElementById('in-start').value,
+    resume: document.getElementById('in-resume').value || null,
+    notes: document.getElementById('in-notes').value
+  };
+}
+
+function checkConflicts(ev){
+  const banner = document.getElementById('conflict-banner');
+  const saveBtn = document.getElementById('btn-save');
+  if(!ev.feeder){ banner.style.display='none'; saveBtn.disabled=false; return true; }
+  const down = currentlyDownWells(ev.feeder, editingId);
+  const conflictWells = ev.scope==='complete' ? [...down] : ev.wells.filter(w=>down.has(w));
+  if(conflictWells.length>0){
+    const wholeFeederDown = ev.scope==='complete';
+    banner.style.display='block';
+    banner.textContent = '\u26A0 Cannot log this shutdown — '+
+      (wholeFeederDown
+        ? conflictWells.length+' well(s) on '+ev.feeder+' are already in an active, unresumed shutdown.'
+        : 'these wells are already in an active shutdown: '+conflictWells.join(', ')+'.')
+      +' Resume the existing event first, or pick different wells.';
+    saveBtn.disabled = true;
+    return false;
+  }
+  banner.style.display='none';
+  saveBtn.disabled = false;
+  return true;
+}
+
+function recalcPreview(){
+  const ev = buildEventFromForm();
+  checkConflicts(ev);
+  if(!ev.feeder || !ev.start){ return; }
+  const c = computeLoss(ev);
+  document.getElementById('pv-demand').textContent = fmt(c.demand)+' MT/day';
+  document.getElementById('pv-total').textContent = fmt(c.totalLoss)+' MT';
+  document.getElementById('pv-avoided').textContent = fmt(c.avoided)+' MT';
+}
+
+async function saveEvent(){
+  const ev = buildEventFromForm();
+  if(!ev.feeder){ alert('Select a feeder'); return; }
+  if(!ev.start){ alert('Set a shutdown start time'); return; }
+  if(ev.scope==='partial' && ev.wells.length===0){ alert('Select at least one well for a partial shutdown'); return; }
+  if(ev.resume && new Date(ev.resume) < new Date(ev.start)){ alert('Resume time cannot be before shutdown start'); return; }
+  for(const w of ev.dgWells){
+    if(ev.dgWellTimes[w] && new Date(ev.dgWellTimes[w]) < new Date(ev.start)){
+      alert('DG deployment time for '+w+' cannot be before shutdown start'); return;
+    }
+  }
+  if(!checkConflicts(ev)){ alert('This feeder/well selection is already in an active shutdown. Resume the existing event before logging a new one.'); return; }
+
+  const idx = EVENTS.findIndex(e=>e.id===ev.id);
+  if(idx>=0) EVENTS[idx] = ev; else EVENTS.push(ev);
+  await saveEvents();
+  closeModal();
+  renderAll();
+  pushToGoogleSheet(ev);
+  if(ev.resume) await writeExcelNow();
+}
+
+async function quickResume(id){
+  const ev = EVENTS.find(e=>e.id===id);
+  if(!ev) return;
+  ev.resume = nowLocal();
+  await saveEvents();
+  renderAll();
+  pushToGoogleSheet(ev);
+  await writeExcelNow();
+}
+
+async function deleteCurrentEvent(){
+  if(!editingId) return;
+  if(!confirm('Delete this shutdown event? This cannot be undone.')) return;
+  EVENTS = EVENTS.filter(e=>e.id!==editingId);
+  await saveEvents();
+  closeModal();
+  renderAll();
+}
+
+/* ===================== WELLS & FEEDERS MASTER DATA MANAGER ===================== */
+function openWellsModal(){
+  wmRenderEditList();
+  wmSwitchTab('edit');
+  document.getElementById('wells-overlay').classList.add('open');
+}
+function closeWellsModal(){
+  document.getElementById('wells-overlay').classList.remove('open');
+}
+function wmSwitchTab(tab){
+  document.querySelectorAll('.wm-tab').forEach(t=>t.classList.toggle('active', t.dataset.tab===tab));
+  document.querySelectorAll('.wm-panel').forEach(p=>p.classList.remove('active'));
+  document.getElementById('wm-panel-'+tab).classList.add('active');
+  if(tab==='add') wmRefreshFeederList();
+}
+function wmRenderEditList(){
+  const wrap = document.getElementById('wm-edit-list');
+  wrap.innerHTML = '';
+  FEEDERS.forEach(f=>{
+    const group = document.createElement('div');
+    group.className = 'wm-feeder-group';
+    const head = document.createElement('div');
+    head.className = 'wm-feeder-head';
+    head.textContent = f+' ('+wellsByFeeder[f].length+' wells, '+fmt(feederDemand(f))+' MT/day)';
+    group.appendChild(head);
+    wellsByFeeder[f].forEach(w=>{
+      const row = document.createElement('div');
+      row.className = 'wm-row';
+      row.innerHTML = `<span>${w.well}</span><input type="number" min="0" step="0.001" value="${w.qtons}" onchange="wmUpdateQtons('${f}','${w.well}', this.value)"><button class="wm-del" onclick="wmDeleteWell('${f}','${w.well}')" title="Delete well">&times;</button>`;
+      group.appendChild(row);
+    });
+    wrap.appendChild(group);
+  });
+}
+function wmRefreshFeederList(){
+  document.getElementById('wm-feeder-list').innerHTML = FEEDERS.map(f=>`<option value="${f}">`).join('');
+}
+async function wmPersist(){
+  rebuildWellIndex();
+  await saveWellData();
+  refreshFleetHeaderStats();
+  setupFilters();
+  setupFeederSelect();
+  renderAll();
+}
+async function wmUpdateQtons(feeder, well, value){
+  const w = WELLS.find(x=>x.feeder===feeder && x.well===well);
+  if(w) w.qtons = Number(value)||0;
+  await wmPersist();
+  wmRenderEditList();
+  wmStatus('Updated '+well+'.');
+}
+async function wmDeleteWell(feeder, well){
+  if(!confirm('Delete well '+well+' from '+feeder+'? This cannot be undone.')) return;
+  WELLS = WELLS.filter(x=>!(x.feeder===feeder && x.well===well));
+  await wmPersist();
+  wmRenderEditList();
+  wmStatus('Deleted '+well+'.');
+}
+async function wmAddWell(){
+  const feeder = document.getElementById('wm-add-feeder').value.trim();
+  const well = document.getElementById('wm-add-well').value.trim();
+  const qtons = Number(document.getElementById('wm-add-qtons').value)||0;
+  if(!feeder || !well){ alert('Enter both a feeder and a well name.'); return; }
+  const idx = WELLS.findIndex(x=>x.feeder===feeder && x.well===well);
+  if(idx>=0) WELLS[idx].qtons = qtons; else WELLS.push({feeder, well, qtons});
+  await wmPersist();
+  document.getElementById('wm-add-well').value = '';
+  document.getElementById('wm-add-qtons').value = 0;
+  wmStatus('Saved '+well+' on '+feeder+'.');
+}
+function wmParseBulk(){
+  const text = document.getElementById('wm-bulk-input').value;
+  const rows = [];
+  text.split('\n').forEach(line=>{
+    const parts = line.split(',').map(s=>s.trim());
+    if(parts.length<3) return;
+    const [feeder, well, qtonsStr] = parts;
+    if(!feeder || !well) return;
+    rows.push({feeder, well, qtons: Number(qtonsStr)||0});
+  });
+  return rows;
+}
+async function wmMergeBulk(){
+  const rows = wmParseBulk();
+  if(rows.length===0){ alert('No valid rows found. Use one well per line: Feeder,Well,Qtons'); return; }
+  rows.forEach(r=>{
+    const idx = WELLS.findIndex(x=>x.feeder===r.feeder && x.well===r.well);
+    if(idx>=0) WELLS[idx].qtons = r.qtons; else WELLS.push(r);
+  });
+  await wmPersist();
+  wmRenderEditList();
+  wmStatus('Merged '+rows.length+' row(s).');
+}
+async function wmReplaceAll(){
+  const rows = wmParseBulk();
+  if(rows.length===0){ alert('No valid rows found. Use one well per line: Feeder,Well,Qtons'); return; }
+  if(!confirm('This replaces the ENTIRE well/feeder dataset with '+rows.length+' row(s). Continue?')) return;
+  WELLS = rows;
+  await wmPersist();
+  wmRenderEditList();
+  wmStatus('Replaced dataset with '+rows.length+' row(s).');
+}
+async function wmResetToOriginal(){
+  if(!confirm('Reset all wells and feeders back to the originally uploaded FEEDER_DETAILS.xlsx data? Any edits will be lost.')) return;
+  WELLS = JSON.parse(JSON.stringify(WELLS_DEFAULT));
+  await wmPersist();
+  wmRenderEditList();
+  wmStatus('Reset to original upload.');
+}
+function wmStatus(msg){
+  const el = document.getElementById('wm-status');
+  el.textContent = msg;
+  setTimeout(()=>{ if(el.textContent===msg) el.textContent=''; }, 3000);
+}
+
+/* ===================== GOOGLE SHEET LOG (date-wise) ===================== */
+let googleSheetUrl = null;
+
+function toggleGsGuide(){
+  const g = document.getElementById('gs-guide');
+  g.style.display = g.style.display==='none' ? 'block' : 'none';
+}
+function copyGsScript(){
+  const text = document.getElementById('gs-script').textContent;
+  if(navigator.clipboard) navigator.clipboard.writeText(text).catch(()=>{});
+}
+async function connectGoogleSheet(){
+  const url = document.getElementById('gs-url').value.trim();
+  if(!url){ alert('Paste your Apps Script Web App URL first.'); return; }
+  googleSheetUrl = url;
+  try{ await window.storage.set('google-sheet-url', url, false); }catch(e){}
+  updateGsUI();
+  // fire a quick sync of everything already logged so the sheet isn't empty
+  syncAllToSheet();
+}
+function updateGsUI(){
+  const dot = document.getElementById('gs-dot');
+  const text = document.getElementById('gs-text');
+  if(googleSheetUrl){
+    dot.className = 'as-dot on';
+    text.textContent = 'Google Sheet log: connected — new/resumed shutdowns are logged automatically, date-wise';
+  }else{
+    dot.className = 'as-dot';
+    text.textContent = "Google Sheet log: not connected — shutdown events aren't being logged to Sheets yet";
+  }
+}
+function gsPayload(ev){
+  const c = computeLoss(ev);
+  return {
+    id: ev.id, feeder: ev.feeder, scope: ev.scope,
+    wellsAffected: ev.scope==='partial' ? ev.wells.join(' ') : 'ALL',
+    type: ev.type, start: ev.start, resume: ev.resume||'ONGOING', duration: fmt(c.totalHours),
+    dgSets: ev.dgSets||0, dgWells: (ev.dgWells&&ev.dgWells.length)?ev.dgWells.join(' '):'—',
+    dgWellTimings: dgWellTimingSummary(ev), productionLoss: fmt(c.totalLoss), avoided: fmt(c.avoided),
+    notes: ev.notes||''
+  };
+}
+async function pushToGoogleSheet(ev){
+  if(!googleSheetUrl) return;
+  const dot = document.getElementById('gs-dot');
+  dot.className = 'as-dot pending';
+  try{
+    await fetch(googleSheetUrl, {
+      method: 'POST',
+      mode: 'no-cors',              // Apps Script web apps don't return CORS headers; fire-and-forget
+      headers: {'Content-Type': 'text/plain;charset=utf-8'},
+      body: JSON.stringify(gsPayload(ev))
+    });
+  }catch(e){
+    console.error('google sheet push failed', e);
+  }
+  setTimeout(updateGsUI, 1200);
+}
+async function syncAllToSheet(){
+  if(!googleSheetUrl){ alert('Connect a Google Sheet first.'); return; }
+  for(const ev of EVENTS){
+    await pushToGoogleSheet(ev);
+  }
+}
+
+/* ===================== EXCEL AUTO-SAVE ===================== */
+let excelHandle = null;
+let autoSaveMode = 'off'; // 'off' | 'file' | 'download'
+
+async function toggleAutoSave(){
+  if(autoSaveMode!=='off'){
+    autoSaveMode = 'off'; excelHandle = null; updateAutoSaveUI(); return;
+  }
+  if('showSaveFilePicker' in window){
+    try{
+      excelHandle = await window.showSaveFilePicker({
+        suggestedName: 'Feeder_Shutdown_Log.xlsx',
+        types: [{description:'Excel Workbook', accept:{'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':['.xlsx']}}]
+      });
+      autoSaveMode = 'file';
+      await writeExcelNow();
+    }catch(e){
+      if(e.name!=='AbortError') console.error('auto-save connect failed', e);
+      return;
+    }
+  }else{
+    autoSaveMode = 'download';
+    alert("This browser doesn't support saving directly to a file on disk. Auto-save will instead download an updated Feeder_Shutdown_Log.xlsx automatically every time a shutdown is resumed.");
+  }
+  updateAutoSaveUI();
+}
+
+function updateAutoSaveUI(){
+  const dot = document.getElementById('as-dot');
+  const text = document.getElementById('as-text');
+  const btn = document.getElementById('as-btn');
+  if(autoSaveMode==='off'){
+    dot.className = 'as-dot';
+    text.textContent = 'Excel auto-save: off — connect a file to save the log automatically whenever a shutdown is resumed';
+    btn.textContent = 'Enable Auto-Save';
+  }else if(autoSaveMode==='file'){
+    dot.className = 'as-dot on';
+    text.textContent = 'Excel auto-save: on — writing to '+(excelHandle?excelHandle.name:'connected file')+' on every resume';
+    btn.textContent = 'Disable Auto-Save';
+  }else{
+    dot.className = 'as-dot on';
+    text.textContent = 'Excel auto-save: on — downloads an updated workbook on every resume';
+    btn.textContent = 'Disable Auto-Save';
+  }
+}
+
+function dgWellTimingSummary(ev){
+  if(!ev.dgWellTimes || Object.keys(ev.dgWellTimes).length===0) return '—';
+  return Object.entries(ev.dgWellTimes).map(([w,t])=>w+'@'+t).join('; ');
+}
+function logRows(){
+  const header = ['ID','Feeder','Scope','Wells Affected','Type','Start','Resume','Duration (hr)','DG Sets','DG Wells Covered','DG Well Timings','Production Loss (MT)','Loss Avoided by DG (MT)','Notes'];
+  const rows = [...EVENTS].sort((a,b)=> new Date(a.start) - new Date(b.start)).map(ev=>{
+    const c = computeLoss(ev);
+    return [
+      ev.id, ev.feeder, ev.scope, ev.scope==='partial'?ev.wells.join(' '):'ALL', ev.type,
+      ev.start, ev.resume||'ONGOING', fmt(c.totalHours), ev.dgSets||0,
+      (ev.dgWells&&ev.dgWells.length)?ev.dgWells.join(' '):'—', dgWellTimingSummary(ev),
+      fmt(c.totalLoss), fmt(c.avoided), ev.notes||''
+    ];
+  });
+  return [header, ...rows];
+}
+
+async function writeExcelNow(){
+  if(autoSaveMode==='off') return;
+  if(typeof XLSX==='undefined'){ console.error('XLSX library unavailable'); return; }
+  const dot = document.getElementById('as-dot');
+  dot.className = 'as-dot pending';
+  const ws = XLSX.utils.aoa_to_sheet(logRows());
+  ws['!cols'] = [{wch:10},{wch:12},{wch:9},{wch:22},{wch:10},{wch:17},{wch:17},{wch:9},{wch:8},{wch:22},{wch:40},{wch:16},{wch:16},{wch:24}];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Shutdown Log');
+
+  if(autoSaveMode==='file' && excelHandle){
+    try{
+      const writable = await excelHandle.createWritable();
+      const wbout = XLSX.write(wb, {bookType:'xlsx', type:'array'});
+      await writable.write(wbout);
+      await writable.close();
+      flashSaved();
+    }catch(e){
+      console.error('auto-save write failed', e);
+      autoSaveMode = 'off'; excelHandle = null; updateAutoSaveUI();
+      alert('Lost the connection to the auto-save file. Please re-enable auto-save.');
+    }
+  }else if(autoSaveMode==='download'){
+    XLSX.writeFile(wb, 'Feeder_Shutdown_Log.xlsx');
+    flashSaved();
+  }
+}
+
+function flashSaved(){
+  const text = document.getElementById('as-text');
+  text.textContent = '\u2713 Log saved to Excel — '+new Date().toLocaleTimeString('en-GB',{hour12:false});
+  setTimeout(updateAutoSaveUI, 2500);
+}
+
+/* ===================== EXPORT ===================== */
+function exportCSV(){
+  const rows = logRows();
+  const csv = rows.map(r=>r.map(v=>`"${String(v).replace(/,/g,';')}"`).join(',')).join('\n');
+  const blob = new Blob([csv], {type:'text/csv'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'shutdown_log_'+new Date().toISOString().slice(0,10)+'.csv';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/* ===================== CLOCK & LIVE REFRESH ===================== */
+function tickClock(){
+  const d = new Date();
+  document.getElementById('clock').textContent = d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'})+'  '+d.toLocaleTimeString('en-GB',{hour12:false});
+}
+setInterval(tickClock, 1000);
+setInterval(()=>{ renderActive(); renderFleet(); }, 15000);
+tickClock();
+
+/* ===================== INIT ===================== */
+(async function init(){
+  await loadWellData();
+  refreshFleetHeaderStats();
+  setupFilters();
+  setupFeederSelect();
+  await loadEvents();
+})();
+</script>
+</body>
+</html>
